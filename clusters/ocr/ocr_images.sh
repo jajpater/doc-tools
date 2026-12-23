@@ -34,7 +34,7 @@ OPTIES:
     -s, --single-sided      Forceer enkelzijdige verwerking
     -d, --double-sided      Forceer dubbelzijdige verwerking
     -v, --verbose           Uitgebreide output
-    --dry-run              Toon alleen welke bestanden gevonden worden
+    --dry-run              Toon alleen de bestanden, in volgorde van verwerking
 
 ARGUMENTEN:
     MAP                     Input map (standaard: huidige map)
@@ -177,67 +177,11 @@ detect_double_sided() {
     fi
 }
 
-# Sorteer dubbelzijdige bestanden (probeer L voor R, 1 voor 2, etc.)
+# Sorteer dubbelzijdige bestanden. Natuurlijke volgorde zet 1L voor 2R, L voor R
+# en left voor right. Ook 1R voor 2L (boeken van rechts naar links) en
+# meerdere scans met elk een eigen pagina 1 blijven zo compleet.
 sort_double_sided() {
-    local files=("$@")
-    local -A page_map
-    local -a ordered
-
-    # Probeer verschillende patronen te extracteren
-    for file in "${files[@]}"; do
-        local basename=$(basename "$file")
-        local page_num=""
-        local side=""
-
-        # Patroon 1: prefix_pageXXXX_[12][LR]
-        if [[ "$basename" =~ (.+)_page([0-9]+)_([12][LR]) ]]; then
-            page_num="${BASH_REMATCH[2]}"
-            side="${BASH_REMATCH[3]}"
-        # Patroon 2: prefix_XXXX_[LR]
-        elif [[ "$basename" =~ (.+)_([0-9]+)_([LR]) ]]; then
-            page_num="${BASH_REMATCH[2]}"
-            side="${BASH_REMATCH[3]}"
-        # Patroon 3: prefixXXXX[LR]
-        elif [[ "$basename" =~ (.+)([0-9]+)([LR]) ]]; then
-            page_num="${BASH_REMATCH[2]}"
-            side="${BASH_REMATCH[3]}"
-        # Patroon 4: left/right in naam
-        elif [[ "$basename" =~ (.+)([0-9]+).*left ]]; then
-            page_num="${BASH_REMATCH[2]}"
-            side="L"
-        elif [[ "$basename" =~ (.+)([0-9]+).*right ]]; then
-            page_num="${BASH_REMATCH[2]}"
-            side="R"
-        fi
-
-        if [[ -n "$page_num" && -n "$side" ]]; then
-            # Normaliseer side naar L/R
-            case "$side" in
-                1L|L|left) side="L" ;;
-                2R|R|right) side="R" ;;
-            esac
-
-            page_map["$(printf "%04d" "$((10#$page_num))"),$side"]="$file"
-        else
-            # Fallback: gewoon toevoegen zonder sortering
-            ordered+=("$file")
-        fi
-    done
-
-    # Sorteer pagina's en voeg L/R paren toe
-    local -a page_numbers
-    mapfile -t page_numbers < <(printf "%s\n" "${!page_map[@]}" | cut -d, -f1 | sort -u)
-
-    for page in "${page_numbers[@]}"; do
-        for side in L R; do
-            local key="$page,$side"
-            if [[ -n "${page_map[$key]+set}" ]]; then
-                ordered+=("${page_map[$key]}")
-            fi
-        done
-    done
-
-    printf "%s\n" "${ordered[@]}"
+    printf "%s\n" "$@" | sort -V
 }
 
 # Hoofdlogica
@@ -255,12 +199,6 @@ main() {
     fi
 
     log "Gevonden ${#FILES[@]} bestanden"
-
-    if $DRY_RUN; then
-        echo "Gevonden bestanden:"
-        printf "%s\n" "${FILES[@]}"
-        exit 0
-    fi
 
     # Auto-detectie of expliciet geforceerd mode
     local is_double_sided=false
@@ -295,6 +233,18 @@ main() {
     if [[ ${#ordered_files[@]} -eq 0 ]]; then
         echo "Geen bestanden om te verwerken na sortering" >&2
         exit 1
+    fi
+
+    # Nooit stilzwijgend pagina's weglaten
+    if [[ ${#ordered_files[@]} -ne ${#FILES[@]} ]]; then
+        echo "Aantal bestanden verschilt na sortering: ${#FILES[@]} gevonden, ${#ordered_files[@]} over" >&2
+        exit 1
+    fi
+
+    if $DRY_RUN; then
+        echo "Gevonden bestanden, in volgorde van verwerking:"
+        printf "%s\n" "${ordered_files[@]}"
+        exit 0
     fi
 
     # Bepaal output basename als niet opgegeven

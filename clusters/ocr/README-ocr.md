@@ -27,7 +27,7 @@ Options:
 - `-s, --single-sided`  Force single-sided ordering
 - `-d, --double-sided`  Force double-sided ordering
 - `-v, --verbose`     Verbose output
-- `--dry-run`         Show matched files only
+- `--dry-run`         Show matched files in processing order
 
 Inputs:
 - Image files in the target directory. Supported: `jpg`, `jpeg`, `png`, `tif`, `tiff`, `bmp`.
